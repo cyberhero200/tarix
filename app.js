@@ -6,17 +6,17 @@ const some=(a,n)=>shuf(a).slice(0,n);
 const Y=y=>y<0?`mil. avv. ${-y}-yil`:`${y}-yil`;
 const L='abcdefgh',U='ABCDEF';
 let T=[],by={},ses=null,view='reja',arg='',day=0,tab='kun',tick=null;
-let P={f:{},t:{},x:[],y:{}},BK=[],LS=[],dbDoc=null,dirty=false;
+let P={f:{},t:{},x:[],y:{}},seen=null,BK=[],LS=[],dbDoc=null,dirty=false;
 try{P=Object.assign(P,JSON.parse(localStorage.tarix5||'{}'))}catch(e){}
 
 /* progress: local copy plus a private per-person copy that follows them between devices */
-const merge=(a,b)=>{const o={f:{...a.f},t:{...a.t},x:[...a.x],y:{...a.y}};for(const k in b.y||{})if(!o.y[k]||b.y[k][0]>o.y[k][0])o.y[k]=b.y[k];
+const merge=(a,b)=>{const o={f:{...a.f},t:{...a.t},x:[...a.x],y:{...a.y},r:{...b.r,...a.r}};for(const k in b.y||{})if(!o.y[k]||b.y[k][0]>o.y[k][0])o.y[k]=b.y[k];
  for(const k in b.f||{})if(!o.f[k]||b.f[k][2]>o.f[k][2])o.f[k]=b.f[k];
  for(const k in b.t||{}){const p=o.t[k]||{b:0,n:0};o.t[k]={b:Math.max(p.b,b.t[k].b||0),n:Math.max(p.n,b.t[k].n||0)}}
  for(const x of b.x||[])if(!o.x.some(y=>y.at===x.at))o.x.push(x);
  o.x.sort((p,q)=>p.at-q.at);const p=a.pos,q=b.pos;o.pos=!p||q&&q.at>p.at?q:p;return o};
 let saving=false,timer=null;
-const push=async()=>{if(!dbDoc||saving||!dirty)return;saving=true;dirty=false;clearTimeout(timer);try{const s=await dbDoc.get();if(s.exists&&!(s.metadata&&s.metadata.fromCache)){const j=s.data().json;if(j)P=merge(P,JSON.parse(j))}await dbDoc.set({json:JSON.stringify(P)})}catch(e){dirty=true}saving=false;if(dirty)later()};
+const push=async fast=>{if(!dbDoc||saving||!dirty)return;saving=true;dirty=false;clearTimeout(timer);try{if(!fast||HOME){const s=await dbDoc.get();if(s.exists&&!(s.metadata&&s.metadata.fromCache)){const j=s.data().json;if(j)P=merge(P,JSON.parse(j))}}await dbDoc.set({json:JSON.stringify(P)})}catch(e){dirty=true}saving=false;stat();if(dirty)later()};
 /* exact place: open page, running test or cards; newest device wins */
 const pack=()=>({at:Date.now(),v:view,a:arg,day,tab,ses:view==='test'&&ses?{...ses,left:ses.exam?Math.max(0,ses.until-Date.now()):0}:null,yo:view==='yod'&&yo?{...yo,ls:yo.ls.map(l=>l.id),c:yo.c.map(([l,i])=>[l.id,i]),q:yo.q&&yo.q.map(([l,i])=>[l.id,i])}:null});
 const note=()=>{P.pos=JSON.parse(JSON.stringify(pack()));save()};
@@ -26,20 +26,21 @@ const resume=()=>{const p=P.pos;if(!p||!T.length)return false;clearInterval(tick
  else{ses=null;go(V[p.v]&&!['test','yod'].includes(p.v)?p.v:'reja',p.a)}return true};
 const say=t=>{const d=document.createElement('div');d.className='say';d.setAttribute('role','status');d.textContent=t;document.body.append(d);setTimeout(()=>d.remove(),4500)};
 const pull=async()=>{if(!dbDoc||saving)return;try{const s=await dbDoc.get();if(!s.exists||s.metadata&&s.metadata.fromCache)return;const j=JSON.parse(s.data().json||'{}'),old=P.pos?P.pos.at:0;P=merge(P,j);try{localStorage.tarix5=JSON.stringify(P)}catch(e){}if(P.pos&&P.pos.at>old&&resume())say('Boshqa qurilmada to‘xtagan joyingizdan davom etyapsiz')}catch(e){}};
-document.addEventListener('visibilitychange',()=>{if(document.hidden)push();else pull()});addEventListener('focus',()=>pull());addEventListener('pagehide',()=>push());
-const later=()=>{clearTimeout(timer);timer=setTimeout(push,2500)};
-const save=()=>{try{const o=localStorage.tarix5;if(o)P=merge(P,JSON.parse(o))}catch(e){}try{localStorage.tarix5=JSON.stringify(P)}catch(e){}dirty=true;later()};
+document.addEventListener('visibilitychange',()=>{if(document.hidden)push(1);else pull()});addEventListener('focus',()=>pull());addEventListener('pagehide',()=>push(1));
+const later=()=>{clearTimeout(timer);timer=setTimeout(push,HOME?2500:6000)};
+const save=()=>{try{const o=localStorage.tarix5;if(o)P=merge(P,JSON.parse(o))}catch(e){}try{localStorage.tarix5=JSON.stringify(P)}catch(e){}dirty=true;stat();later()};
 const link=async d=>{const s=await d.get(),was=P.pos?P.pos.at:0;
  if(s.exists){const r=s.data();if(r&&r.json){P=merge(P,JSON.parse(r.json));try{localStorage.tarix5=JSON.stringify(P)}catch(e){}}}
- dbDoc=d;dirty=true;later();if(T.length){if(P.pos&&P.pos.at>was){if(resume())say('To‘xtagan joyingizdan davom etyapsiz')}else if(view!=='test'&&view!=='yod')draw()}};
-const CF=window.TARIX||{},AB='ABCDEFGHJKMNPQRSTVWXYZ23456789';let kod='';try{kod=localStorage.tarix5kod||''}catch(e){}
-const rpc=async(f,b)=>{const r=await fetch(`${CF.url}/rest/v1/rpc/${f}`,{method:'POST',keepalive:JSON.stringify(b).length<6e4,headers:{apikey:CF.key,'Content-Type':'application/json'},body:JSON.stringify(b)});if(!r.ok)throw Error(r.status);const t=await r.text();return t?JSON.parse(t):null};
-const cloud=c=>({get:async()=>{const j=await rpc('tarix_get',{p_code:c});return{exists:!!j,data:()=>({json:JSON.stringify(j)}),metadata:{}}},set:v=>rpc('tarix_put',{p_code:c,p_data:JSON.parse(v.json)})});
+ dbDoc=d;if(!s.exists||JSON.stringify(P)!==s.data().json){dirty=true;later()}if(T.length){if(P.pos&&P.pos.at>was){if(resume())say('To‘xtagan joyingizdan davom etyapsiz')}else if(view!=='test'&&view!=='yod')draw()}};
+/* the site keeps progress in its GitHub repository, through /api/progress */
+const HOME=typeof claude!=='undefined'&&!!window.claude;let pw='',sha='',lock=false,svt=0;try{pw=localStorage.tarix5pw||''}catch(e){}
+const api=async(m,b)=>{const t=b&&JSON.stringify(b),r=await fetch('api/progress',{method:m,cache:'no-store',keepalive:!!t&&new Blob([t]).size<6e4,headers:{'x-parol':encodeURIComponent(pw),...(t?{'Content-Type':'application/json'}:{})},body:t});if(!r.ok){const e=Error(r.status);e.code=r.status;throw e}return r.json()};
+const git={get:async()=>{const j=await api('GET');sha=j.sha||'';return{exists:!!j.data,data:()=>({json:JSON.stringify(j.data)}),metadata:{}}},set:async v=>{sha=(await api('PUT',{data:JSON.parse(v.json),sha})).sha;svt=Date.now();stat()}};
+const stat=()=>{const e=$('#sv');if(e)e.innerHTML=HOME?'':lock?'Natija faqat shu qurilmada saqlanyapti. <button class="ln" data-pw>Parolni kiritish</button>':dbDoc?(dirty||saving?'Saqlanmoqda…':`Hammasi GitHub’da saqlangan${svt?', '+new Date(svt).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'}):''}`):''};
+const ask=x=>{const d=$('#pw')||document.body.appendChild(Object.assign(document.createElement('form'),{id:'pw'}));d.innerHTML=`<label for="pi"><b>${x||'Natijangiz hamma qurilmada davom etsin'}</b></label><span>Parolni shu qurilmada faqat bir marta kiritasiz.</span><input type="password" id="pi" name="password" autocomplete="current-password"><span class="row"><button class="go">Kirish</button><button type="button" data-pwx>Keyinroq</button></span>`;return d};
+const enter=async()=>{try{await link(git);lock=false;try{localStorage.tarix5pw=pw}catch(e){}const f=$('#pw');f&&f.remove();stat();return 1}catch(e){if(e.code===401){lock=true;ask(pw?'Parol noto‘g‘ri, qayta kiriting':'')}else if($('#pw')&&pw)say('Saqlash joyiga ulanib bo‘lmadi. Birozdan keyin urinib ko‘ring');stat();return 0}};
+if(!HOME){enter();addEventListener('online',()=>{dbDoc?push():enter()})}
 /* carry progress to another place inside a link: nothing is sent to a server */
-const SITE='https://tarix-phi.vercel.app/',HOME=typeof claude!=='undefined'&&!!window.claude;
-const b64=u=>{let s='';for(let i=0;i<u.length;i+=8192)s+=String.fromCharCode(...u.subarray(i,i+8192));return btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')};
-const via=(u,S)=>new Response(new Blob([u]).stream().pipeThrough(new S('deflate-raw'))).arrayBuffer().then(x=>new Uint8Array(x));
-const wrap=async()=>{const {pos,...o}=P,u=new TextEncoder().encode(JSON.stringify(o));try{return'1'+b64(await via(u,CompressionStream))}catch(e){return'0'+b64(u)}};
 const obj=x=>x&&typeof x==='object'&&!Array.isArray(x)?x:{},num=x=>typeof x==='number'&&isFinite(x);
 const safe=j=>{j=obj(j);const o={f:{},t:{},y:{},x:[]};for(const [k,v] of Object.entries(obj(j.f)))if(/^[\w-]+:\w:\d+$/.test(k)&&Array.isArray(v)&&v.length===3&&v.every(num))o.f[k]=v;
  for(const [k,v] of Object.entries(obj(j.t)))if(/^\w+$/.test(k)&&num(obj(v).b)&&num(v.n))o.t[k]={b:v.b,n:v.n};
@@ -47,11 +48,6 @@ const safe=j=>{j=obj(j);const o={f:{},t:{},y:{},x:[]};for(const [k,v] of Object.
  for(const v of Array.isArray(j.x)?j.x:[])if(['at','r','n','p'].every(k=>num(obj(v)[k])))o.x.push({at:v.at,r:v.r,n:v.n,p:v.p});return o};
 const unwrap=async s=>{const b=atob(s.slice(1).replace(/-/g,'+').replace(/_/g,'/')),u=Uint8Array.from(b,c=>c.charCodeAt(0));return safe(JSON.parse(new TextDecoder().decode(s[0]==='1'?await via(u,DecompressionStream):u)))};
 const olib=async()=>{const m=location.hash.match(/^#olib=([\w-]+)/);if(!m)return false;history.replaceState(null,'','#mavzular');try{const j=await unwrap(m[1]);P=merge(P,j);delete P.pos;save();ses=null;yo=null;go('mavzular');note();say(`Natijangiz ko‘chirildi: ${Object.keys(j.t).length} ta mavzu, ${Object.values(j.f).filter(v=>v[0]>0).length} ta xato`);return true}catch(e){go('mavzular');say('Havola buzilgan. Uni qaytadan oling');return true}};
-const moveBox=()=>`<section class="move"><b>${HOME?'Natijani saytimga o‘tkazish':'Natijani boshqa qurilmaga o‘tkazish'}</b><span>${HOME?'Mavzu foizlari, xatolar va yodlangan darslar tarix-phi.vercel.app saytiga qo‘shiladi. U yerdagi natija o‘chmaydi.':'Havolani boshqa qurilmada oching, natijangiz u yerga qo‘shiladi.'}</span><span class="row">${HOME?`<a class="b go" id="mv" target="_blank" rel="noopener" href="${SITE}">Saytga o‘tkazish</a>`:''}<button data-mvc>Havolani nusxalash</button></span></section>`;
-const fillMv=async()=>{const a=$('#mv');if(a){const w=await wrap();if(a.isConnected)a.href=SITE+'#olib='+w}};
-const fmt=c=>c.match(/.{1,4}/g).join('-'),bare=s=>s.toUpperCase().replace(/[^A-Z0-9]/g,'');
-const joinK=async c=>{await link(cloud(c));kod=c;try{localStorage.tarix5kod=c}catch(e){}};
-if(CF.url&&CF.key){const m=location.hash.match(/^#kod=([\w-]+)/);if(m){kod=bare(m[1]);delete P.pos;history.replaceState(null,'','#reja')}if(kod)joinK(kod).catch(()=>{setTimeout(()=>say('Hozircha oflayn. Natija shu qurilmada saqlanadi'),800)});addEventListener('online',()=>{kod&&(dbDoc?push():joinK(kod).catch(()=>{}))})}
 (async()=>{try{const db=await claude.use('db'),us=await claude.use('user');if(!db||!us)return;const id=await us.id();if(!id)return;
  const d=db.doc('data/users/'+id+'/progress'),s=await d.get(),was=P.pos?P.pos.at:0;
  if(s.exists){const r=s.data();if(r&&r.json){P=merge(P,JSON.parse(r.json));try{localStorage.tarix5=JSON.stringify(P)}catch(e){}}}
@@ -132,11 +128,11 @@ const good=(s,ans)=>{const v=norm(s||'');return!!v&&ans.some(a=>{const w=norm(a)
 const right=(q,g)=>q.k==='ab'?q.parts.map((p,i)=>good((g||[])[i],p.ans)):q.ans?good(g,q.ans):g===q.a;
 
 /* views */
-const nav=()=>{const w=wrongs().length,it=[['reja','Reja'],['kitoblar','Kitoblar'],['mavzular','Mavzular'],['xatolar',`Xatolarim${w?' ('+w+')':''}`],['imtihon','Sinov imtihoni'],['qidir','Qidiruv'],['usullar','Yodlash usullari'],...(CF.url?[['qurilma','Qurilmalarim']]:[])];
+const nav=()=>{const w=wrongs().length,it=[['reja','Reja'],['kitoblar','Kitoblar'],['mavzular','Mavzular'],['xatolar',`Xatolarim${w?' ('+w+')':''}`],['imtihon','Sinov imtihoni'],['qidir','Qidiruv'],['usullar','Yodlash usullari']];
  $('#nav').innerHTML=it.map(([k,n])=>`<button data-go="${k}" ${view===k||(view==='mavzu'&&k==='mavzular')||('kitob dars yod'.includes(view)&&k==='kitoblar')?'aria-current="page"':''}>${n}</button>`).join('')};
 const pct=t=>P.t[t.id]?P.t[t.id].b:0,done=t=>pct(t)>=70;
 const dayP=d=>{const a=T.filter(t=>t.d===d);return Math.round(100*a.filter(done).length/a.length)};
-const tb=a=>`<div class="top">${a.map(t=>`<button data-topic="${t.id}"><span>${esc(t.t)}</span><b>${P.t[t.id]?pct(t)+'%':''}</b><small>${t.h==='U'?'O‘zbekiston tarixi':'Jahon tarixi'}, ${t.g}-sinf</small></button>`).join('')}</div>`;
+const tb=a=>`<div class="top">${a.map(t=>`<button data-topic="${t.id}"><span>${esc(t.t)}</span><b>${P.t[t.id]?pct(t)+'%':rd(t.id)}</b><small>${t.h==='U'?'O‘zbekiston tarixi':'Jahon tarixi'}, ${t.g}-sinf</small></button>`).join('')}</div>`;
 const heroArt=`<svg viewBox="0 0 1200 420" preserveAspectRatio="xMaxYMax slice" aria-hidden="true"><defs><linearGradient id="sk" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#122a78"/><stop offset="1" stop-color="#3f7fd6"/></linearGradient><linearGradient id="dm" x1="0" x2="1"><stop offset="0" stop-color="#5fe0da"/><stop offset=".55" stop-color="#1fa9ac"/><stop offset="1" stop-color="#0d6f7c"/></linearGradient><linearGradient id="br" x1="0" x2="1"><stop offset="0" stop-color="#f0cf94"/><stop offset="1" stop-color="#c99a58"/></linearGradient></defs><rect width="1200" height="420" fill="url(#sk)"/><circle cx="1090" cy="80" r="34" fill="#fff3cf"/><path d="M0 420V330q120-60 260-30t260-10 300 10 380-30v150z" fill="#2a5cb4" opacity=".7"/>
 <g><rect x="655" y="150" width="34" height="270" fill="url(#br)"/><path d="M649 150h46l-6-18h-34z" fill="#1fa9ac"/><path d="M655 132q17-34 34 0z" fill="#5fe0da"/><path d="M655 190h34v16h-34zM655 240h34v16h-34zM655 290h34v16h-34zM655 340h34v16h-34z" fill="#17358f"/></g>
 <g><path d="M838 262C800 150 880 96 940 52c60 44 140 98 102 210z" fill="url(#dm)"/><g fill="none" stroke="#0d6f7c" stroke-width="4" opacity=".65"><path d="M940 56C880 110 838 170 862 262M940 56c-34 60-54 120-48 206M940 56v206M940 56c34 60 54 120 48 206M940 56c60 54 102 114 78 206"/></g><path d="M937 24h6v32h-6z" fill="#f0cf94"/><rect x="836" y="262" width="208" height="54" fill="url(#br)"/><path d="M836 272h208v12H836z" fill="#17358f"/><path d="M848 296l10-8 10 8-10 8zM888 296l10-8 10 8-10 8zM928 296l10-8 10 8-10 8zM968 296l10-8 10 8-10 8zM1008 296l10-8 10 8-10 8z" fill="#1fa9ac"/></g>
@@ -166,12 +162,11 @@ const found=()=>{const w=nq(sq).split(/\s+/).filter(Boolean);if(!w.length||nq(sq
  return`<p class="soft">${o.length} ta natija${o.length>80?', birinchi 80 tasi':''}</p><div class="top one">${o.slice(0,80).map(x=>`<button data-topic="${x[0]}"><span>${esc(x[1])}</span><b></b><small>${esc(x[2])}</small></button>`).join('')}</div>`};
 const V={
  qidir(){return`<div class="w sec"><h2>Qidiruv</h2><label for="sq">Barcha kitob va mavzulardan qidiring. Masalan: Ulug‘bek, 1402, xiroj</label><input type="text" id="sq" autocomplete="off" value="${esc(sq)}"><div id="sr">${found()}</div></div>`},
- qurilma(){return CF.url?`<div class="w sec"><h2>Qurilmalarim</h2>${kod?`<p>Bu qurilma ulangan. Boshqa telefon yoki kompyuterda shu kodni kiriting, aynan to‘xtagan savolingizdan davom etasiz.</p><div class="kod">${fmt(kod)}</div><div class="row"><button class="go" data-cp="kod">Kodni nusxalash</button><button data-cp="link">Havolani nusxalash</button><button data-off>Bu qurilmani uzish</button></div><p class="soft">Kodni hech kimga bermang: kodni bilgan odam natijangizni ko‘radi va o‘zgartira oladi. Uni saqlab qo‘ying, yo‘qolsa tiklab bo‘lmaydi.</p>`:`<p>Kod oling va uni ikkinchi qurilmaga kiriting. Parol ham, pochta ham kerak emas.</p><div class="row"><button class="go" data-newk>Yangi kod olish</button></div><form id="kf" class="row"><input type="text" id="kc" autocomplete="off" autocapitalize="characters" placeholder="Kodim bor: XXXX-XXXX-XXXX-XXXX" aria-label="Kod"><button>Ulash</button></form>`}</div>`:V.reja()},
  reja(){if(!day)day=[1,2,3,4,5].find(d=>dayP(d)<100)||5;const a=T.filter(t=>t.d===day),dn=T.filter(done).length,nxt=a.find(t=>!done(t))||a[0],w=wrongs().length,prev=day>1,du=due(),dl=dayL(day),tp=dl.filter(l=>l.top),nl=nextL(dl);
   const names=['Qadimgi dunyo va ilk o‘rta asrlar','XIII−XV asrlar, Amir Temur davri','XVI asrdan 1914-yilgacha','1914−1991-yillar','Mustaqillik davri va yakuniy takror'];
   return`<section class="hero">${heroArt}<div class="w"><div class="in"><h1>5 kunda tarix sertifikati</h1><p>5−11-sinf tarixi 46 ta mavzuga jamlangan: o‘qing, yodlang, test yeching. Barcha kitoblarning ${LS.length} ta darsi ham shu yerda, beshtadan faktga bo‘lingan.</p><p><b>${dn} / ${T.length}</b> mavzu, <b>${LS.filter(l=>lp(l)===100).length} / ${LS.length}</b> dars yodlandi</p><button data-topic="${nxt.id}">${P.t[nxt.id]?'Davom etish':'Boshlash'}: ${esc(nxt.t)}</button></div></div></section>
   <div class="w sec"><div class="days">${[1,2,3,4,5].map(d=>`<button data-day="${d}" aria-pressed="${d===day}">${d}-kun<span class="bar" aria-label="${dayP(d)} foiz"><i style="width:${dayP(d)}%"></i></span></button>`).join('')}</div>
-  <h2>${day}-kun: ${names[day-1]}</h2>
+  <p class="soft" id="sv" role="status"></p><h2>${day}-kun: ${names[day-1]}</h2>
   <ol class="steps">${du.length?`<li><span><b>Avval takror.</b> ${du.length} ta darsni eslab ko‘rish vaqti keldi. Unutishdan oldin ushlab qolamiz.</span><button class="go" data-rep>Takrorlash</button></li>`:''}${prev?`<li><span><b>Ertalab.</b> Kechagi kun mavzularidan 15 ta savol. Miya uxlab turib saqlaganini tekshiramiz.</span><button data-mix="${day-1}">Takror</button></li>`:''}
   <li><span><b>Kunduzi.</b> ${a.length} ta mavzu. Har biri: xulosani o‘qing, yillarni yashirib o‘zingizni sinang, testni yeching. 70% va undan yuqori bo‘lsa, mavzu yopiladi.</span></li>
   <li><span><b>Keyin kitob darslari.</b> Bugun ${dl.length} ta dars. Avval “Muhim” belgili ${tp.length} tasi: ulardagi yil va ismlar siz yuborgan mocklarda ko‘p uchraydi. Yodlandi: ${tp.filter(l=>lp(l)===100).length} / ${tp.length} muhim, ${dl.filter(l=>lp(l)===100).length} / ${dl.length} jami.</span>${nl?`<button class="go" data-yod="${nl.id}">Yodlash: ${esc(cut(nl.t))}</button>`:''}</li>
@@ -182,7 +177,7 @@ const V={
  kitoblar(){return`<div class="w sec"><h2>Kitoblar</h2><p>5−11-sinf darsliklari darsma-dars: ${BK.length} ta kitob, ${LS.length} ta dars, ${LS.reduce((n,l)=>n+l.b.length,0)} ta qisqa fakt. Har bir fakt sodda bir gapga tushirilgan.</p><div class="row"><button data-booktest>Hamma kitobdan 20 ta savol</button>${due().length?'<button class="go" data-rep>Bugungi takror</button>':''}</div>${[5,6,7,8,9,10,11].map(g=>`<h3>${g}-sinf</h3>${bl(BK.filter(b=>b.g===g))}`).join('')}</div>`},
  kitob(){const b=BK.find(x=>x.id===arg);if(!b)return V.kitoblar();const a=LS.filter(l=>l.bk===b),n=nextL(a);
   return`<div class="w sec"><p class="soft">${b.g}-sinf, ${hn[b.h]}. ${esc(b.src)}</p><h2>${esc(b.n)}</h2><div class="row">${n?`<button class="go" data-yod="${n.id}">Yodlash: ${esc(cut(n.t))}</button>`:''}<button data-booktest="${b.id}">Shu kitobdan 20 ta savol</button></div>
-  <div class="top">${a.map(l=>`<button data-dars="${l.id}"><span>${l.n+1}. ${esc(l.t)}</span><b>${lp(l)?lp(l)+'%':''}</b><small>${l.b.length} ta fakt${l.top?', <em>muhim</em>':''}</small></button>`).join('')}</div></div>`},
+  <div class="top">${a.map(l=>`<button data-dars="${l.id}"><span>${l.n+1}. ${esc(l.t)}</span><b>${lp(l)?lp(l)+'%':rd(l.id)}</b><small>${l.b.length} ta fakt${l.top?', <em>muhim</em>':''}</small></button>`).join('')}</div></div>`},
  dars(){const l=by[arg];if(!l||!l.bk)return V.kitoblar();const i=LS.indexOf(l),n=LS[i+1]&&LS[i+1].bk===l.bk?LS[i+1]:0;
   return`<div class="w sec" id="tp"><p class="soft"><button class="ln" data-kitob="${l.bk.id}">${l.bk.g}-sinf, ${esc(l.bk.n)}</button> ${l.n+1}-dars${lp(l)?`, yodlandi ${lp(l)}%`:''}</p><h2>${esc(l.t)}</h2>
   <div class="row"><button class="go" data-yod="${l.id}">Yodlashni boshlash</button><button data-lq="${l.id}">Test</button><button data-hide>Kalit so‘zlarni yashirish</button></div>
@@ -190,7 +185,7 @@ const V={
   <div class="end"><button class="go" data-yod="${l.id}">Yodlashni boshlash</button>${n?`<button data-dars="${n.id}">Keyingi dars: ${esc(cut(n.t))}</button>`:''}</div></div>`},
  yod(){return yo?yodV():V.kitoblar()},
  mavzular(){const g={kun:'Hammasi',J:'Jahon tarixi',U:'O‘zbekiston tarixi'},a=T.filter(t=>tab==='kun'||t.h===tab);
-  return`<div class="w sec"><h2>Mavzular</h2><div class="row">${Object.entries(g).map(([k,n])=>`<button data-tab="${k}" class="${tab===k?'go':''}" aria-pressed="${tab===k}">${n}</button>`).join('')}<button data-mixtab="${tab}">Shu bo‘limdan 20 ta savol</button></div>${moveBox()}${[1,2,3,4,5].map(d=>{const b=a.filter(t=>t.d===d);return b.length?`<h3>${d}-kun</h3>${tb(b)}`:''}).join('')}</div>`},
+  return`<div class="w sec"><h2>Mavzular</h2><div class="row">${Object.entries(g).map(([k,n])=>`<button data-tab="${k}" class="${tab===k?'go':''}" aria-pressed="${tab===k}">${n}</button>`).join('')}<button data-mixtab="${tab}">Shu bo‘limdan 20 ta savol</button></div>${[1,2,3,4,5].map(d=>{const b=a.filter(t=>t.d===d);return b.length?`<h3>${d}-kun</h3>${tb(b)}`:''}).join('')}</div>`},
  mavzu(){const t=by[arg];if(!t)return V.mavzular();const i=T.indexOf(t),n=T[i+1];
   return`<div class="w sec" id="tp"><p class="soft">${t.h==='U'?'O‘zbekiston tarixi':'Jahon tarixi'}, ${t.g}-sinf, ${t.d}-kun${P.t[t.id]?`, eng yaxshi natija ${pct(t)}%`:''}</p><h2>${esc(t.t)}</h2><p class="sum">${esc(t.s)}</p>
   <div class="mn"><b>Yodda qoldirish uchun</b>${esc(t.m)}</div><div class="row"><button class="go" data-quiz="${t.id}">Testni boshlash (12 savol)</button><button data-hide>Yillarni yashirish</button></div>
@@ -203,7 +198,9 @@ const V={
   return`<div class="w sec"><h2>Yodlash usullari</h2><div class="two">${a.map(x=>`<section><h3>${x[0]}</h3><p style="margin-top:6px">${x[1]}</p></section>`).join('')}</div><h3>Barcha mavzular uchun eslatmalar</h3><dl>${T.map(t=>`<dt>${esc(t.t)}</dt><dd>${esc(t.m)}</dd>`).join('')}</dl></div>`},
  test(){return ses?(ses.end?fin():ses.exam?exam():learn()):V.reja()}
 };
-const draw=()=>{nav();$('#app').innerHTML=(V[view]||V.reja)();fillMv()};
+const reads=()=>{seen&&seen.disconnect();const e=(view==='mavzu'||view==='dars')&&$('#tp .end'),id=arg;if(!e||(P.r||{})[id])return;seen=new IntersectionObserver(x=>{if(x[0].isIntersecting){seen.disconnect();P.r={...P.r,[id]:Date.now()};save()}});seen.observe(e)};
+const rd=id=>(P.r||{})[id]?'o‘qildi':'';
+const draw=()=>{nav();$('#app').innerHTML=(V[view]||V.reja)();stat();reads()};
 const go=(v,a='')=>{if(v==='mavzu'&&by[a]&&by[a].bk)v='dars';view=v;arg=a;clearInterval(tick);const h=v==='mavzu'||v==='dars'?a:v==='kitob'?'k-'+a:v;if(v!=='test'&&v!=='yod'&&location.hash.slice(1)!==h)history.replaceState(null,'','#'+h);draw();scrollTo(0,0)};
 const start=(title,list,o={})=>{ses={title,q:list,i:0,g:[],r:0,n:0,...o};if(o.exam){ses.until=Date.now()+90*6e4}go('test');if(o.exam)clock()};
 const body=(q,g,show)=>`<p class="stem">${esc(q.stem)}</p>${q.list?`<div class="list">${q.list.map(x=>`<span>${esc(x)}</span>`).join('')}</div>`:''}${q.list2?`<div class="list">${q.list2.map(x=>`<span>${esc(x)}</span>`).join('')}</div>`:''}${q.opts?`<div class="opts">${q.opts.map((o,i)=>`<button data-opt="${i}" ${show?'disabled':''} class="${show?(i===q.a?'ok':i===g?'no':''):i===g?'sel':''}"><b>${U[i]}</b><span>${esc(o)}</span></button>`).join('')}</div>`:''}`;
@@ -228,12 +225,11 @@ const fin=()=>{const p=Math.round(100*ses.r/Math.max(1,ses.n)),msg=p>=90?'Zo‘r
  return`<div class="w sec"><div class="q"><h2>${esc(ses.title)}</h2><div class="big">${p}%</div><p>${ses.r} / ${ses.n} javob to‘g‘ri. ${msg}</p><div class="row">${ses.topic?`<button class="go" data-quiz="${ses.topic}">Yangi savollar bilan qayta</button><button data-topic="${ses.topic}">Mavzuni o‘qish</button>${T[T.indexOf(by[ses.topic])+1]?`<button data-topic="${T[T.indexOf(by[ses.topic])+1].id}">Keyingi mavzu</button>`:''}`:''}${ses.les?`<button class="go" data-lq="${ses.les}">Yana test</button><button data-dars="${ses.les}">Darsni ochish</button>`:''}<button data-go="xatolar">Xatolarim</button><button data-go="reja">Reja</button></div>
  ${ses.exam?`<h3>Tahlil</h3>${ses.q.map((q,i)=>`<section style="display:grid;gap:10px;border-top:1px solid var(--line);padding-top:16px"><b>${i+1}-topshiriq</b>${body(q,ses.g[i],true)}${q.parts?q.parts.map((x,j)=>`<p>${'ab'[j]}) ${esc(x.stem)}<br>Sizning javobingiz: ${esc((ses.g[i]||[])[j]||'yozilmagan')}</p>`).join(''):''}${why(q,ses.ok[i])}</section>`).join('')}`:''}</div></div>`};
 
-document.addEventListener('click',e=>{if(e.target.closest('button')&&T.length)setTimeout(note)});
+document.addEventListener('click',e=>{if(e.target.closest('button')&&!e.target.closest('#pw')&&T.length)setTimeout(note)});
 document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
  if('go'in d){ses=ses&&ses.exam&&!ses.end?ses:null;go(d.go)}
  else if(d.topic)go('mavzu',d.topic);else if(d.kitob)go('kitob',d.kitob);else if(d.dars)go('dars',d.dars);else if(d.yod)yodS([by[d.yod]]);else if('rep'in d)yodS(due().slice(0,3),1);
- else if('mvc'in d)wrap().then(w=>{const t=(HOME?SITE:location.origin+location.pathname)+'#olib='+w;return navigator.clipboard.writeText(t)}).then(()=>say('Havola nusxalandi'),()=>say('Nusxalab bo‘lmadi'));
- else if('newk'in d){const a=crypto.getRandomValues(new Uint8Array(16));conn([...a].map(x=>AB[x%AB.length]).join(''),'Kod tayyor')}else if('off'in d){push();dbDoc=null;kod='';try{localStorage.removeItem('tarix5kod')}catch(e){}draw()}else if(d.cp){const t=d.cp==='kod'?fmt(kod):location.origin+location.pathname+'#kod='+kod;navigator.clipboard.writeText(t).then(()=>say('Nusxalandi'),()=>say(t))}
+ else if('pw'in d){ask().querySelector('input').focus()}else if('pwx'in d)$('#pw').remove();
  else if('ask5'in d){yo.q=shuf(batch());draw();scrollTo(0,0)}else if('show'in d){yo.sh=1;draw()}else if(d.kn)kn(+d.kn);
  else if(d.lq)start(by[d.lq].t,lesSet(by[d.lq]),{les:d.lq});else if('booktest'in d){const a=LS.filter(l=>!d.booktest||l.bk.id===d.booktest);start('Kitobdan savollar',[...Array(20)].map(()=>{const l=pick(a);return clz(l,pick(can(l)))}))}
  else if(d.day){day=+d.day;draw()}else if(d.tab){tab=d.tab;draw()}
@@ -251,8 +247,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
  else if(d.mv){ses.i+=+d.mv;draw();clock();scrollTo(0,0)}else if(d.at){ses.i=+d.at;draw();clock();scrollTo(0,0)}
  else if('ask'in d){ses.ask=!ses.ask;draw();clock()}else if('finish'in d)finish();
  else if('quit'in d){if(view==='yod'){const l=yo.ls[0];yo=null;go('dars',l.id);return}const t=ses.topic||ses.les;ses=null;t?go('mavzu',t):go('reja')}});
-const conn=async(c,ok)=>{try{await joinK(c);go('qurilma');say(ok)}catch(e){say('Ulanmadi. Internetni tekshirib, qayta urinib ko‘ring')}};
-document.addEventListener('submit',e=>{e.preventDefault();if(e.target.id==='kf'){const c=bare($('#kc').value);if(c.length!==16)return say('Kod 16 ta belgidan iborat');rpc('tarix_get',{p_code:c}).then(async j=>{if(!j)return say('Bunday kod topilmadi');delete P.pos;await joinK(c);if(!P.pos)go('reja')}).catch(()=>say('Ulanmadi. Internetni tekshiring'));return}const v=$('#ans').value.trim();if(v){answer(v);note()}});
+document.addEventListener('submit',e=>{e.preventDefault();if(e.target.id==='pw'){const v=$('#pi').value.trim();if(v){pw=v;delete P.pos;try{localStorage.tarix5=JSON.stringify(P)}catch(e){}enter().then(k=>k&&say('Tayyor. Endi hammasi saqlanadi'))}return}const v=$('#ans').value.trim();if(v){answer(v);note()}});
 document.addEventListener('input',e=>{if(e.target.id==='sq'){sq=e.target.value;$('#sr').innerHTML=found();return}const p=e.target.dataset.part;if(p!==undefined&&ses){const a=ses.g[ses.i]=ses.g[ses.i]||[];a[p]=e.target.value;note()}});
 document.addEventListener('keydown',e=>{if(view==='yod'&&yo&&!yo.end&&yo.q&&e.target.tagName!=='BUTTON'){if(e.key===' '||e.key==='Enter'){e.preventDefault();yo.sh?kn(1):(yo.sh=1,draw());note()}else if(e.key==='0'&&yo.sh){kn(0);note()}return}if(view!=='test'||!ses||ses.end||e.target.tagName==='INPUT')return;const n='1234'.indexOf(e.key);if(n>=0&&e.key){const b=$(`[data-opt="${n}"]:not(:disabled)`);b&&b.click()}});
 const route=()=>{if(location.hash.startsWith('#olib='))return olib();const h=location.hash.slice(1);if(by[h])go('mavzu',h);else if(h.startsWith('k-'))go('kitob',h.slice(2));else if(V[h]&&!['test','mavzu','dars','kitob','yod'].includes(h))go(h);else go('reja')};
