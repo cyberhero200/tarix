@@ -1,39 +1,63 @@
-// Natijani shu reponing "progress" shoxidagi progress.json fayliga yozadi.
-// Vercel sozlamalarida ikkita maxfiy qiymat kerak: GITHUB_TOKEN va TARIX_PAROL.
+// Natija Vercel’ning o‘z omborida (yopiq Blob) bitta faylda saqlanadi.
+// Omborni loyihaga ulash kifoya, boshqa kalit kerak emas. Parolni birinchi kirgan qurilma o‘rnatadi.
 const crypto = require('crypto');
-const REPO = process.env.TARIX_REPO || 'cyberhero200/tarix';
-const URL_ = `https://api.github.com/repos/${REPO}/contents/progress.json`;
-const hash = s => crypto.createHash('sha256').update(String(s)).digest();
+const blob = require('@vercel/blob');
+const seed = require('./_boshlangich.json');
+const FILE = 'tarix/natija.json';
+// Bepul tarifda oyiga 2000 ta yozish bor, oshsa ombor 30 kunga yopiladi. Shuning uchun kunlik chegara.
+const SOFT = 220, HARD = 320;
+
+const read = async () => {
+  const r = await blob.get(FILE, { access: 'private', useCache: false });
+  if (!r || !r.stream) return null;
+  return { etag: r.blob.etag, doc: JSON.parse(await new Response(r.stream).text()) };
+};
+const write = (doc, extra) => blob.put(FILE, JSON.stringify(doc), { access: 'private', contentType: 'application/json', addRandomSuffix: false, cacheControlMaxAge: 60, ...extra });
+const derive = (parol, salt) => crypto.scryptSync(parol, salt, 32);
+const today = () => new Date(Date.now() + 5 * 36e5).toISOString().slice(0, 10);
 
 module.exports = async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
-  const token = (process.env.GITHUB_TOKEN || '').trim(), parol = (process.env.TARIX_PAROL || '').trim();
-  if (!token || !parol) return res.status(503).json({ error: 'sozlanmagan' });
-  let given = '';
-  try { given = decodeURIComponent(req.headers['x-parol'] || ''); } catch {}
-  if (!crypto.timingSafeEqual(hash(given), hash(parol))) {
-    await new Promise(r => setTimeout(r, given ? 700 : 0));
-    return res.status(401).json({ error: 'parol' });
-  }
-  const headers = { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'User-Agent': 'tarix-marafoni', 'X-GitHub-Api-Version': '2022-11-28' };
+  if (!process.env.BLOB_STORE_ID && !process.env.BLOB_READ_WRITE_TOKEN) return res.status(503).json({ error: 'ombor ulanmagan' });
+  let parol = '';
+  try { parol = decodeURIComponent(req.headers['x-parol'] || '').trim().slice(0, 200); } catch {}
   try {
-    if (req.method === 'GET') {
-      const r = await fetch(`${URL_}?ref=progress`, { headers, cache: 'no-store' });
-      if (r.status === 404) return res.status(200).json({ data: null, sha: '' });
-      if (!r.ok) return res.status(502).json({ error: 'github', status: r.status });
-      const j = await r.json();
-      return res.status(200).json({ data: JSON.parse(Buffer.from(j.content, 'base64').toString('utf8')), sha: j.sha });
+    let cur = await read();
+    if (!cur) {
+      if (req.method !== 'POST') return res.status(428).json({ error: 'parol o‘rnatilmagan' });
+      if (parol.length < 4) return res.status(400).json({ error: 'parol qisqa' });
+      const salt = crypto.randomBytes(16).toString('hex');
+      const doc = { salt, hash: derive(parol, salt).toString('hex'), v: 1, day: today(), n: 1, data: seed };
+      await write(doc, { allowOverwrite: false });
+      return res.status(200).json({ data: doc.data, sha: '1' });
     }
-    if (req.method === 'PUT') {
-      const { data, sha } = req.body || {};
-      if (!data || typeof data !== 'object' || Array.isArray(data)) return res.status(400).json({ error: 'data' });
-      const text = JSON.stringify(data);
-      if (text.length > 700000) return res.status(413).json({ error: 'katta' });
-      const r = await fetch(URL_, { method: 'PUT', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ message: 'Natija saqlandi', branch: 'progress', content: Buffer.from(text).toString('base64'), ...(sha ? { sha: String(sha) } : {}) }) });
-      if (r.status === 409 || r.status === 422) return res.status(409).json({ error: 'eskirgan' });
-      if (!r.ok) return res.status(502).json({ error: 'github', status: r.status });
-      return res.status(200).json({ sha: (await r.json()).content.sha });
+    const { doc } = cur;
+    if (!parol) return res.status(401).json({ error: 'parol' });
+    if (!crypto.timingSafeEqual(derive(parol, doc.salt), Buffer.from(doc.hash, 'hex'))) {
+      await new Promise(r => setTimeout(r, 700));
+      return res.status(401).json({ error: 'parol' });
     }
-    return res.status(405).json({ error: 'usul' });
-  } catch { return res.status(502).json({ error: 'github' }); }
+    if (req.method === 'GET' || req.method === 'POST') return res.status(200).json({ data: doc.data, sha: String(doc.v) });
+    if (req.method !== 'PUT') return res.status(405).json({ error: 'usul' });
+
+    const { data, sha, muhim } = req.body || {};
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return res.status(400).json({ error: 'data' });
+    if (JSON.stringify(data).length > 1500000) return res.status(413).json({ error: 'katta' });
+    if (String(sha) !== String(doc.v)) return res.status(409).json({ error: 'eskirgan' });
+    const n = doc.day === today() ? doc.n + 1 : 1;
+    if (n > (muhim ? HARD : SOFT)) return res.status(429).json({ error: 'kunlik chegara' });
+    const next = { ...doc, v: doc.v + 1, day: today(), n, data };
+    try {
+      await write(next, { allowOverwrite: true, ifMatch: String(cur.etag).replace(/^W\//, '') });
+    } catch (e) {
+      if (!(e instanceof blob.BlobPreconditionFailedError)) throw e;
+      const again = await read();
+      if (!again || again.doc.v !== doc.v) return res.status(409).json({ error: 'eskirgan' });
+      await write(next, { allowOverwrite: true });
+    }
+    return res.status(200).json({ sha: String(next.v) });
+  } catch (e) {
+    console.error(e && e.name, e && e.message);
+    return res.status(502).json({ error: 'ombor' });
+  }
 };

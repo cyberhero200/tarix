@@ -1,5 +1,5 @@
 // Avval tarmoq, internet bo‘lmasa saqlangan nusxa. Sayt metro va samolyotda ham ishlaydi.
-const C = 'tarix-v3';
+const C = 'tarix-v4';
 const F = ['./', 'style.css', 'app.js', 'data.json', 'books.json', 'manifest.webmanifest', 'icon.svg', 'icon-192.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(C).then(c => c.addAll(F)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== C).map(x => caches.delete(x)))).then(() => self.clients.claim())));
